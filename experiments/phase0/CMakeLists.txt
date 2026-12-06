@@ -1,0 +1,13 @@
+add_executable(blacksite_experiment_link link_main.cpp arithmetic.cpp)
+target_link_libraries(blacksite_experiment_link PRIVATE blacksite_options)
+add_executable(blacksite_experiment_memory memory.cpp)
+target_link_libraries(blacksite_experiment_memory PRIVATE blacksite_options)
+
+if(NOT BLACKSITE_PORTABLE_CHECKS)
+    add_executable(blacksite_experiment_process process.cpp)
+    target_link_libraries(blacksite_experiment_process PRIVATE blacksite_resources)
+    add_executable(blacksite_experiment_exec exec.cpp)
+    target_link_libraries(blacksite_experiment_exec PRIVATE blacksite_options)
+    add_executable(blacksite_experiment_mapping mapping.cpp)
+    target_link_libraries(blacksite_experiment_mapping PRIVATE blacksite_options)
+endif()

@@ -1,0 +1,27 @@
+name: Linux CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        preset: [debug, sanitized]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtest-dev pkg-config libvterm-dev python3 vim nano gdb
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DBLACKSITE_GOOGLETEST=ON
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+        env:
+          UBSAN_OPTIONS: halt_on_error=1

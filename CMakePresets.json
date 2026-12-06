@@ -1,0 +1,35 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "debug",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "sanitized",
+      "inherits": "debug",
+      "cacheVariables": { "BLACKSITE_SANITIZERS": "ON" }
+    },
+    {
+      "name": "portable-checks",
+      "inherits": "debug",
+      "cacheVariables": { "BLACKSITE_PORTABLE_CHECKS": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "sanitized", "configurePreset": "sanitized" },
+    { "name": "portable-checks", "configurePreset": "portable-checks" }
+  ],
+  "testPresets": [
+    { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
+    { "name": "sanitized", "configurePreset": "sanitized", "output": { "outputOnFailure": true } },
+    { "name": "portable-checks", "configurePreset": "portable-checks", "output": { "outputOnFailure": true } }
+  ]
+}
