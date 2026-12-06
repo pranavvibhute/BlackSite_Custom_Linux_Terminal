@@ -2,6 +2,7 @@
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -62,3 +63,26 @@ assert profile.stdout == "payload"
 assert all(text in profile.stderr for text in ("Wall time:", "User CPU:", "System CPU:", "Peak RSS:", "Exit status: 7"))
 terminated = run("profile /bin/sh -c 'kill -TERM $$'", status=143)
 assert "Terminating signal: 15" in terminated.stderr
+
+interfaces = run("net interfaces").stdout
+assert re.search(r"^\d+: lo UP LOOPBACK", interfaces, re.M)
+assert "127.0.0.1/8" in interfaces
+assert "127.0.0.1" in run("net dns localhost").stdout.splitlines()
+with socket.socket() as listener:
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    port = listener.getsockname()[1]
+    assert re.search(rf"^TCP 127\.0\.0\.1:{port} \*:\* LISTEN\b", run("net connections").stdout, re.M)
+
+    owners = run("net connections --listen --owners").stdout
+    entry = next(line for line in owners.splitlines() if line.startswith(f"TCP 127.0.0.1:{port} "))
+    assert str(os.getpid()) in entry.split()[-1].split(",")
+    assert f"Connected to 127.0.0.1 port {port}" in run(f"net connect 127.0.0.1 {port}").stdout
+    listener.settimeout(1)
+    with listener.accept()[0]:
+        pass
+
+routes = run("net routes").stdout
+assert re.search(r"^127\.0\.0\.1/32 - lo ", routes, re.M), routes
+assert run("net discover lo").stdout.startswith("INTERFACE ADDRESS MAC STATE\n")
+assert re.search(r"^1 lo [0-9.]+ [0-9.]+$", run("net watch 1 20").stdout, re.M)

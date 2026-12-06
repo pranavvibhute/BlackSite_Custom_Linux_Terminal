@@ -23,10 +23,14 @@ The graphical build requires SDL 3.2 or newer and an OpenGL-capable display. Und
 - Select a directory in the filesystem tree to expand it and set the starting directory for new terminals in that workspace. Double-click a file for metadata and a hex preview.
 - The process list supports a name or PID filter. The connections panel reads the kernel's local TCP and UDP tables. Process actions remain available through the shell's `proc` commands.
 
-The five workspaces keep separate tabs, directory selections and expanded folders while the application runs. The Sandbox view reserves the layout for the later isolation phase.
+The five workspaces keep separate tabs, directory selections and expanded folders while the application runs. The Sandbox view probes kernel support and hosts a terminal for invoking restricted programs with the `sandbox` command.
 
 ## Capture and validate
 
 `./build/debug/blacksite --gui --snapshot command-center.bmp` captures the 1672 × 941 Command Center after the first samples arrive. The file includes information from the running host. The debug GUI smoke test uses SDL's offscreen OpenGL driver. The sanitized GUI test uses SDL's dummy video driver and software renderer so leak checking stays enabled without reporting allocations retained by the offscreen OpenGL driver. The TUI smoke test runs through a PTY. Use WSLg or an actual X11 or Wayland session to check window interactions.
 
 See the [Command Center reference](../design/command-center.md).
+
+With the debugger enabled, select an executable in Investigation and press Ctrl+D to start it in the Debug console. Enter `help` for commands such as `regs`, `maps` and `continue`. Ctrl+W closes the debugger session.
+
+See [workstation profiles](../modules/extensibility.md#workstation-profiles) for persistent workspace roots, themes and function-key shortcuts.

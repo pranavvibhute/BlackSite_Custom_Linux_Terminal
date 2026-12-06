@@ -32,3 +32,15 @@ Tab completes command names at the start of a line and paths in arguments. Use U
 - `profile program [arguments...]` runs a program and writes its wall time, user and system CPU time, peak resident memory and exit information to stderr. The program retains its own stdin and stdout. The shell returns its exit code, or 128 plus the terminating signal.
 
 The readings describe the running Linux environment. Disk rates list individual kernel devices, which may include stacked devices. The filesystem capacity uses total blocks and blocks free to the filesystem, including reserved blocks.
+
+## File investigation
+
+Use `inspect`, `hex`, `strings`, `hash` and `entropy` to examine files. Use `elf` for ELF tables, `checksec` for mitigation evidence, or `report` to write a combined summary. See the [Digital forensics guide](../modules/forensics.md).
+
+## Debugging
+
+Run `debug PROGRAM [ARGS...]` to open the debugger at program exec, `debug --attach PID` to inspect a permitted target, or `trace PROGRAM [ARGS...]` to log system calls. See the [Native debugger guide](../modules/debugger.md).
+
+## Restricted execution
+
+Use `sandbox --capabilities` to inspect kernel support, then run `sandbox -- PROGRAM [ARGS...]` to apply the default filesystem, network and resource restrictions. See the [restricted execution guide](../modules/sandbox.md) for namespace and cgroup options.

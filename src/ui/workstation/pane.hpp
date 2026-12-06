@@ -5,12 +5,14 @@
 
 #include <filesystem>
 #include <optional>
+#include <vector>
 
 namespace blacksite::ui::workstation {
 
 class Pane {
 public:
     explicit Pane(const std::filesystem::path& directory, bool show_identity = false);
+    explicit Pane(std::vector<std::string> arguments);
     bool pump();
     void draw(Canvas& canvas, Rect area, int font_size, bool active);
     void text(std::string_view utf8);

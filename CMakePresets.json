@@ -20,16 +20,26 @@
       "name": "portable-checks",
       "inherits": "debug",
       "cacheVariables": { "BLACKSITE_PORTABLE_CHECKS": "ON" }
+    },
+    {
+      "name": "release",
+      "inherits": "debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BLACKSITE_EXPERIMENTS": "OFF" }
     }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "sanitized", "configurePreset": "sanitized" },
-    { "name": "portable-checks", "configurePreset": "portable-checks" }
+    { "name": "portable-checks", "configurePreset": "portable-checks" },
+    { "name": "release", "configurePreset": "release" }
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
     { "name": "sanitized", "configurePreset": "sanitized", "output": { "outputOnFailure": true } },
-    { "name": "portable-checks", "configurePreset": "portable-checks", "output": { "outputOnFailure": true } }
+    { "name": "portable-checks", "configurePreset": "portable-checks", "output": { "outputOnFailure": true } },
+    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } }
+  ],
+  "packagePresets": [
+    { "name": "release", "configurePreset": "release", "generators": ["TGZ"] }
   ]
 }

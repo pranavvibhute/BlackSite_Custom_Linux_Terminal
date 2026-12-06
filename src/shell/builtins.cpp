@@ -1,4 +1,8 @@
 #include "execution.hpp"
+#include "debug_commands.hpp"
+#include "forensics_commands.hpp"
+#include "network_commands.hpp"
+#include "sandbox_command.hpp"
 #include "system_commands.hpp"
 
 #include <algorithm>
@@ -40,8 +44,17 @@ bool valid_environment_name(std::string_view name)
 
 bool is_builtin(std::string_view name)
 {
-    constexpr std::array<std::string_view, 10> names{
-        "cd", "pwd", "export", "unset", "exit", "help", "sysinfo", "telemetry", "proc", "profile"};
+    constexpr std::array<std::string_view, 13> names{"cls", "clear",
+        "cd", "pwd", "export", "unset", "exit", "help", "sysinfo", "telemetry", "proc", "profile", "net"};
+#ifdef BLACKSITE_HAS_FORENSICS
+    if (is_forensics_command(name)) { return true; }
+#endif
+#ifdef BLACKSITE_HAS_DEBUGGER
+    if (name == "debug" || name == "trace") { return true; }
+#endif
+#ifdef BLACKSITE_HAS_SANDBOX
+    if (name == "sandbox") { return true; }
+#endif
     return std::ranges::find(names, name) != names.end();
 }
 
@@ -50,6 +63,13 @@ std::optional<BuiltinResult> run_builtin(const Command& command, int previous_st
 {
     const auto& args = command.arguments;
     const auto& name = args.front();
+    if (name == "cls" || name == "clear") {
+        if (args.size() != 1) {
+            return BuiltinResult{usage(errors, name, "")};
+        }
+        output << "\x1b[2J\x1b[H";
+        return BuiltinResult{output ? 0 : 1};
+    }
     if (name == "cd") {
         if (args.size() > 2) {
             return BuiltinResult{usage(errors, name, " [directory]")};
@@ -115,6 +135,7 @@ std::optional<BuiltinResult> run_builtin(const Command& command, int previous_st
                << "  unset NAME         Remove an environment variable\n"
                << "  exit [0-255]       Exit with the given or previous status\n"
                << "  help               Show this list\n"
+               << "  clear, cls         Clear the terminal screen\n"
                << "External commands support pipelines and file redirections.\n"
                << "Built-ins support pipelines and file redirections.\n"
                << "  jobs               List running and stopped jobs\n"
@@ -123,9 +144,32 @@ std::optional<BuiltinResult> run_builtin(const Command& command, int previous_st
                << "  sysinfo            Show Linux system identity\n"
                << "  telemetry          Sample CPU, RAM, disks and network\n"
                << "  proc               Inspect and signal processes\n"
-               << "  profile program    Measure external command execution\n";
+               << "  profile program    Measure external command execution\n"
+               << "  net                Inspect interfaces, sockets and DNS\n";
+#ifdef BLACKSITE_HAS_FORENSICS
+        output << "  inspect, hex, strings   Inspect local files\n"
+               << "  hash, entropy           Analyze file contents\n"
+               << "  elf, checksec, report   Inspect binaries and generate reports\n";
+#endif
+#ifdef BLACKSITE_HAS_DEBUGGER
+        output << "  debug PROGRAM           Open the native debugger\n"
+               << "  trace PROGRAM           Trace Linux system calls\n";
+#endif
+#ifdef BLACKSITE_HAS_SANDBOX
+        output << "  sandbox PROGRAM         Run a program with explicit Linux restrictions\n";
+#endif
         return BuiltinResult{output ? 0 : 1};
     }
+#ifdef BLACKSITE_HAS_SANDBOX
+    if (name == "sandbox") { return BuiltinResult{run_sandbox_command(args, output, errors)}; }
+#endif
+#ifdef BLACKSITE_HAS_DEBUGGER
+    if (name == "debug" || name == "trace") { return BuiltinResult{run_debug_command(args, output, errors)}; }
+#endif
+#ifdef BLACKSITE_HAS_FORENSICS
+    if (is_forensics_command(name)) { return BuiltinResult{run_forensics_command(args, output, errors)}; }
+#endif
+    if (name == "net") { return BuiltinResult{run_network_command(args, output, errors)}; }
     return run_system_command(command, output, errors);
 }
 

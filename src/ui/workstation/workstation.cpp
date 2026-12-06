@@ -1,8 +1,13 @@
 #include "workstation.hpp"
+#include "preferences.hpp"
 
 #include "canvas.hpp"
 #include "dashboard.hpp"
 #include "pane.hpp"
+
+#ifdef BLACKSITE_HAS_FORENSICS
+#include "blacksite/forensics/file.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -15,8 +20,10 @@
 #include <memory>
 #include <set>
 #include <sstream>
+#include <span>
 #include <stdexcept>
 #include <vector>
+#include <unistd.h>
 
 namespace blacksite::ui {
 namespace workstation {
@@ -121,10 +128,11 @@ std::string label(const fs::path& path)
 
 class Application {
 public:
-    Application(SDL_Window* window, SDL_Renderer* renderer, fs::path root)
-        : window_{window}, canvas_{renderer}, dashboard_{root}
+    Application(SDL_Window* window, SDL_Renderer* renderer, Preferences prefs)
+        : window_{window}, canvas_{renderer}, dashboard_{prefs.workspaces[prefs.active].second, std::chrono::milliseconds{prefs.refresh_ms}},
+          prefs_{std::move(prefs)}, active_workspace_{prefs_.active}, font_size_{prefs_.font_size}
     {
-        for (const std::string name : {"default", "ctf", "malware", "analysis", "sandbox"}) {
+        for (const auto& [name, root] : prefs_.workspaces) {
             Workspace workspace{};
             workspace.name = name;
             workspace.root = root;
@@ -136,7 +144,7 @@ public:
         }
         log("BLACKSITE " BLACKSITE_VERSION " initialized");
         open_tab(true);
-        log("Loaded workspace: default");
+        log("Loaded workspace: " + workspace().name);
         log("Linux telemetry collector started");
     }
 
@@ -148,6 +156,12 @@ public:
                 for (auto& pane : tab.panes) { changed = pane->pump() || changed; }
             }
         }
+#ifdef BLACKSITE_HAS_DEBUGGER
+        if (debugger_) { changed = debugger_->pump() || changed; }
+#endif
+#ifdef BLACKSITE_HAS_SANDBOX
+        if (sandbox_) { changed = sandbox_->pump() || changed; }
+#endif
         return changed;
     }
 
@@ -166,12 +180,8 @@ public:
             case View::terminal: terminals(terminal_box); break;
             case View::recon: dashboard_.connections(canvas_, terminal_box, connection_offset_); break;
             case View::investigation: investigation(); break;
-            case View::debug: dashboard_.processes(canvas_, terminal_box, filter_, selected_process_, process_offset_, filtering_); break;
-            case View::sandbox:
-                canvas_.panel(terminal_box);
-                canvas_.heading(terminal_box, "SANDBOX");
-                canvas_.text(terminal_box.x + 20, terminal_box.y + 58, "Isolation controls are pending.", muted);
-                break;
+            case View::debug: debug_view(); break;
+            case View::sandbox: sandbox_view(); break;
             case View::focus: break;
             }
             lower_panels();
@@ -225,6 +235,12 @@ private:
     }
     Pane* visible_pane()
     {
+#ifdef BLACKSITE_HAS_DEBUGGER
+        if (view_ == View::debug && debugger_) { return debugger_.get(); }
+#endif
+#ifdef BLACKSITE_HAS_SANDBOX
+        if (view_ == View::sandbox && sandbox_) { return sandbox_.get(); }
+#endif
         const auto current = tab();
         return (view_ == View::terminal || view_ == View::focus) && current
             ? current->panes[current->active].get() : nullptr;
@@ -278,6 +294,13 @@ private:
     }
     void set_view(View view)
     {
+#ifdef BLACKSITE_HAS_SANDBOX
+        if (view == View::sandbox && !sandbox_) {
+            sandbox_ = std::make_unique<Pane>(std::vector<std::string>{
+                "/proc/self/exe", "--workstation-shell", workspace().directory.string(), "--sandbox-info"});
+            log("Opened sandbox controls");
+        }
+#endif
         view_ = view;
         filtering_ = false;
     }
@@ -354,7 +377,7 @@ private:
                 canvas_.text(191, y + 5, "[active]", cyan, 14);
             }
             folder(34, y + 7, true);
-            canvas_.text(64, y + 4, workspaces_[index].name, index == active_workspace_ ? cyan : foreground, 16);
+            canvas_.text(64, y + 4, visible_text(workspaces_[index].name), index == active_workspace_ ? cyan : foreground, 16);
         }
         canvas_.panel(filesystem_box);
         canvas_.heading(filesystem_box, "FILESYSTEM");
@@ -420,7 +443,11 @@ private:
     void investigation()
     {
         canvas_.panel(terminal_box, panel_fill);
-        canvas_.heading(terminal_box, "FILE INVESTIGATION");
+        canvas_.heading(terminal_box, "FILE INVESTIGATION"
+#ifdef BLACKSITE_HAS_DEBUGGER
+            , "[CTRL+D] Debug executable"
+#endif
+        );
         const auto selected = workspace().selected_path;
         const auto x = terminal_box.x + 23, y = terminal_box.y + 53;
         canvas_.text(x, y, visible_text(selected.string()), cyan, 16, terminal_box.w - 46);
@@ -430,26 +457,74 @@ private:
             canvas_.text(x, y + 31, "Select a regular file in the filesystem tree.", muted, 16);
             return;
         }
+        std::array<std::uint8_t, 384> preview{};
+        std::size_t available{};
+#ifdef BLACKSITE_HAS_FORENSICS
+        const auto file = forensics::File::open(selected);
+        if (!file) { canvas_.text(x, y + 58, "File could not be opened.", amber, 15); return; }
+        const auto length = file->metadata().size;
+        available = static_cast<std::size_t>(std::min<std::uint64_t>(preview.size(), length));
+        const auto bytes = std::span{preview}.first(available);
+        if (auto loaded = file->read(0, bytes); !loaded) {
+            canvas_.text(x, y + 58, "File could not be read.", amber, 15);
+            return;
+        }
+        canvas_.text(x, y + 28, "Size: " + std::to_string(length) + " bytes    Signature: " +
+                    std::string{forensics::signature(bytes)}, foreground, 15);
+#else
         const auto length = fs::file_size(selected, error);
         if (!error) { canvas_.text(x, y + 28, "Size: " + std::to_string(length) + " bytes", foreground, 15); }
         std::ifstream file{selected, std::ios::binary};
         if (!file) { canvas_.text(x, y + 58, "File could not be read.", amber, 15); return; }
-        std::array<unsigned char, 16> buffer{};
-        for (unsigned row = 0; row < 24; ++row) {
-            file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
-            const auto count = static_cast<std::size_t>(file.gcount());
-            if (count == 0) { break; }
+        file.read(reinterpret_cast<char*>(preview.data()), static_cast<std::streamsize>(preview.size()));
+        available = static_cast<std::size_t>(file.gcount());
+#endif
+        constexpr std::size_t row_size = 16;
+        for (std::size_t offset = 0; offset < available; offset += row_size) {
+            const auto buffer = std::span{preview}.subspan(offset, std::min(row_size, available - offset));
+            const auto count = buffer.size();
             std::ostringstream hex;
-            hex << std::hex << std::setfill('0') << std::setw(8) << row * 16 << "  ";
+            hex << std::hex << std::setfill('0') << std::setw(8) << offset << "  ";
             std::string ascii;
-            for (std::size_t i = 0; i < buffer.size(); ++i) {
+            for (std::size_t i = 0; i < row_size; ++i) {
                 if (i < count) {
                     hex << std::setw(2) << static_cast<unsigned>(buffer[i]) << ' ';
                     ascii += buffer[i] >= 32 && buffer[i] < 127 ? static_cast<char>(buffer[i]) : '.';
                 } else { hex << "   "; }
             }
-            canvas_.text(x, y + 57 + static_cast<float>(row) * 20, hex.str() + "   | " + ascii, foreground, 15);
+            canvas_.text(x, y + 57 + static_cast<float>(offset / row_size) * 20, hex.str() + "   | " + ascii, foreground, 15);
         }
+    }
+
+    void debug_view()
+    {
+#ifdef BLACKSITE_HAS_DEBUGGER
+        if (debugger_) {
+            canvas_.panel(terminal_box, rgb(0x050a0d));
+            canvas_.heading(terminal_box, "DEBUGGER", "[CTRL+W] Close");
+            debugger_->draw(canvas_, {terminal_box.x + 5, terminal_box.y + 42, terminal_box.w - 10,
+                                      terminal_box.h - 48}, font_size_, true);
+            return;
+        }
+#endif
+        dashboard_.processes(canvas_, terminal_box, filter_, selected_process_, process_offset_, filtering_);
+    }
+
+    void sandbox_view()
+    {
+        canvas_.panel(terminal_box, panel_fill);
+#ifdef BLACKSITE_HAS_SANDBOX
+        canvas_.heading(terminal_box, "SANDBOX CONTROLS");
+        canvas_.text(terminal_box.x + 18, terminal_box.y + 44,
+                     "Use sandbox -- PROGRAM to apply the restrictions to that program.", muted, 15);
+        if (sandbox_) {
+            sandbox_->draw(canvas_, {terminal_box.x + 5, terminal_box.y + 70, terminal_box.w - 10,
+                                     terminal_box.h - 76}, font_size_, true);
+        }
+#else
+        canvas_.heading(terminal_box, "SANDBOX");
+        canvas_.text(terminal_box.x + 20, terminal_box.y + 58, "Sandbox support is disabled in this build.", muted);
+#endif
     }
 
     void lower_panels()
@@ -467,8 +542,10 @@ private:
 
         canvas_.panel(key_box);
         canvas_.heading(key_box, "KEYBINDS");
-        constexpr std::array keys{"F1", "F2", "F3", "F4", "F5", "F8", "Ctrl + T", "Ctrl + W",
-                                  "Ctrl + \\", "Ctrl + +/-", "Ctrl + Q", "F11"};
+        const std::array<std::string_view, 12> keys{prefs_.shortcuts[0].label, prefs_.shortcuts[1].label,
+            prefs_.shortcuts[2].label, prefs_.shortcuts[3].label, prefs_.shortcuts[4].label,
+            prefs_.shortcuts[5].label, "Ctrl + T", "Ctrl + W",
+                                  "Ctrl + \\", "Ctrl + +/-", "Ctrl + Q", prefs_.shortcuts[6].label};
         constexpr std::array actions{"Focus", "Command Center", "Investigation", "Process Monitor",
              "Network Monitor", "Next Workspace", "New Tab", "Close Tab", "Split Pane", "Terminal Type",
              "Quit", "Fullscreen"};
@@ -499,7 +576,32 @@ private:
         }
         if (control && key == SDLK_Q) { return false; }
         if (control && key == SDLK_T) { open_tab(); set_view(View::terminal); return true; }
-        if (control && key == SDLK_W) { close_tab(workspace().active); return true; }
+        if (control && key == SDLK_W) {
+#ifdef BLACKSITE_HAS_DEBUGGER
+            if (view_ == View::debug && debugger_) {
+                debugger_.reset();
+                log("Closed debugger session");
+                return true;
+            }
+#endif
+            close_tab(workspace().active);
+            return true;
+        }
+#ifdef BLACKSITE_HAS_DEBUGGER
+        if (control && key == SDLK_D && view_ == View::investigation) {
+            const auto& selected = workspace().selected_path;
+            std::error_code error;
+            if (!fs::is_regular_file(fs::symlink_status(selected, error)) || ::access(selected.c_str(), X_OK) != 0) {
+                log("Select a regular executable to debug");
+                return true;
+            }
+            debugger_ = std::make_unique<Pane>(
+                std::vector<std::string>{"/proc/self/exe", "--debug-session", selected.string()});
+            set_view(View::debug);
+            log("Launched debugger: " + label(selected));
+            return true;
+        }
+#endif
         if (control && key == SDLK_BACKSLASH) { split(); return true; }
         if (control && (key == SDLK_EQUALS || key == SDLK_PLUS || key == SDLK_MINUS)) {
             font_size_ = std::clamp(font_size_ + (key == SDLK_MINUS ? -1 : 1), 11, 27);
@@ -515,18 +617,19 @@ private:
             if (auto* pane = visible_pane()) { pane->scroll(key == SDLK_PAGEUP ? 15 : -15); }
             return true;
         }
-        switch (key) {
-        case SDLK_F1: set_view(View::focus); return true;
-        case SDLK_F2: set_view(View::terminal); return true;
-        case SDLK_F3: set_view(View::investigation); return true;
-        case SDLK_F4: set_view(View::debug); return true;
-        case SDLK_F5: set_view(View::recon); return true;
-        case SDLK_F8: switch_workspace((active_workspace_ + 1) % workspaces_.size()); return true;
-        case SDLK_F11:
+        const auto& shortcuts = prefs_.shortcuts;
+        constexpr std::array views{View::focus, View::terminal, View::investigation, View::debug, View::recon};
+        for (std::size_t index = 0; index < views.size(); ++index) {
+            if (shortcuts[index].matches(key, modifier)) { set_view(views[index]); return true; }
+        }
+        if (shortcuts[5].matches(key, modifier)) {
+            switch_workspace((active_workspace_ + 1) % workspaces_.size());
+            return true;
+        }
+        if (shortcuts[6].matches(key, modifier)) {
             fullscreen_ = !fullscreen_;
             SDL_SetWindowFullscreen(window_, fullscreen_);
             return true;
-        default: break;
         }
         if (filtering_) {
             if (key == SDLK_ESCAPE || key == SDLK_RETURN) { filtering_ = false; }
@@ -539,7 +642,7 @@ private:
             }
             return true;
         }
-        if (view_ == View::debug && key == SDLK_F) { filtering_ = true; return true; }
+        if (view_ == View::debug && !visible_pane() && key == SDLK_F) { filtering_ = true; return true; }
         if (view_ == View::recon && key == SDLK_N) { dashboard_.refresh(); log("Requested socket refresh"); return true; }
         if (auto pane = visible_pane(); pane && ((control || (modifier & SDL_KMOD_ALT) != 0)
                  || key < 32 || key == SDLK_DELETE || (key & SDLK_SCANCODE_MASK) != 0)) {
@@ -574,6 +677,20 @@ private:
             } else if (clicks >= 2) { set_view(View::investigation); log("Opened file: " + label(row.path)); }
             return;
         }
+#ifdef BLACKSITE_HAS_DEBUGGER
+        if (view_ == View::debug && debugger_ && contains(debugger_->area(), x, y)) {
+            if (button == SDL_BUTTON_RIGHT) { debugger_->paste(); }
+            else { debugger_->pointer(x, y, button, true, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0); }
+            return;
+        }
+#endif
+#ifdef BLACKSITE_HAS_SANDBOX
+        if (view_ == View::sandbox && sandbox_ && contains(sandbox_->area(), x, y)) {
+            if (button == SDL_BUTTON_RIGHT) { sandbox_->paste(); }
+            else { sandbox_->pointer(x, y, button, true, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0); }
+            return;
+        }
+#endif
         const Rect process_area = view_ == View::debug && contains(terminal_box, x, y) ? terminal_box : process_box;
         if (view_ != View::focus && contains(process_area, x, y) && button == SDL_BUTTON_LEFT) {
             if (x > process_area.x + process_area.w - 105 && y < process_area.y + 37) {
@@ -626,7 +743,7 @@ private:
             auto& current = workspace();
             current.file_offset = next(current.file_offset, current.files.size() > 13 ? current.files.size() - 13 : 0);
         } else if (view_ != View::focus && (contains(process_box, x, y)
-                   || (view_ == View::debug && contains(terminal_box, x, y)))) {
+                   || (view_ == View::debug && !visible_pane() && contains(terminal_box, x, y)))) {
             const auto data = dashboard_.activity();
             process_offset_ = next(process_offset_, data && !data->processes.empty() ? data->processes.size() - 1 : 0);
         } else if (view_ == View::recon && contains(terminal_box, x, y)) {
@@ -640,8 +757,15 @@ private:
     SDL_Window* window_;
     Canvas canvas_;
     Dashboard dashboard_;
+    Preferences prefs_;
     std::vector<Workspace> workspaces_;
     std::deque<std::string> events_;
+#ifdef BLACKSITE_HAS_DEBUGGER
+    std::unique_ptr<Pane> debugger_;
+#endif
+#ifdef BLACKSITE_HAS_SANDBOX
+    std::unique_ptr<Pane> sandbox_;
+#endif
     std::string filter_;
     std::size_t active_workspace_{};
     std::size_t selected_process_{};
@@ -659,10 +783,31 @@ private:
 int run_workstation(int argc, char** argv)
 {
     using namespace workstation;
-    const bool capture = argc == 2 && std::string_view{argv[0]} == "--snapshot";
-    if (argc != 0 && !capture) {
-        std::cerr << "blacksite: usage: blacksite --gui [--snapshot output.bmp]\n";
-        return 2;
+    std::filesystem::path config;
+    const char* snapshot = nullptr;
+    for (int index = 0; index < argc; ++index) {
+        const std::string_view option{argv[index]};
+        if (option == "--config" && config.empty() && index + 1 < argc) {
+            config = argv[++index];
+        } else if (option == "--snapshot" && !snapshot && index + 1 < argc) {
+            snapshot = argv[++index];
+        } else {
+            std::cerr << "blacksite: usage: blacksite --gui [--config FILE] [--snapshot output.bmp]\n";
+            return 2;
+        }
+    }
+    if (config.empty()) {
+        std::filesystem::path directory;
+        if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg) {
+            directory = xdg;
+        } else if (const char* home = std::getenv("HOME"); home && *home) {
+            directory = std::filesystem::path{home} / ".config";
+        }
+        std::error_code error;
+        if (!directory.empty()) {
+            const auto candidate = directory / "blacksite/workstation.toml";
+            if (std::filesystem::exists(candidate, error)) { config = candidate; }
+        }
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::cerr << "blacksite: SDL video: " << SDL_GetError() << '\n';
@@ -686,7 +831,14 @@ int run_workstation(int argc, char** argv)
     SDL_SetWindowMinimumSize(window.get(), 836, 470);
     SDL_StartTextInput(window.get());
     try {
-        Application application{window.get(), renderer.get(), std::filesystem::current_path()};
+        auto prefs = load_preferences(config, std::filesystem::current_path());
+        if (prefs.theme == "amber") {
+            cyan = rgb(0xffcf75);
+            accent = rgb(0xffb547);
+            border = rgb(0x736042);
+        }
+        const auto refresh_interval = std::chrono::milliseconds{prefs.refresh_ms};
+        Application application{window.get(), renderer.get(), std::move(prefs)};
         const auto start = std::chrono::steady_clock::now();
         bool running = true;
         auto next_refresh = start;
@@ -700,15 +852,15 @@ int run_workstation(int argc, char** argv)
             }
             const auto now = std::chrono::steady_clock::now();
             dirty = application.update() || dirty || now >= next_refresh;
-            const bool take_snapshot = capture && now - start >= 1600ms;
+            const bool take_snapshot = snapshot && now - start >= 1600ms;
             if (dirty || take_snapshot) {
                 application.draw();
-                next_refresh = now + 250ms;
+                next_refresh = now + refresh_interval;
             }
             if (take_snapshot) {
                 const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
                     SDL_RenderReadPixels(renderer.get(), nullptr), &SDL_DestroySurface};
-                if (!surface || !SDL_SaveBMP(surface.get(), argv[1])) {
+                if (!surface || !SDL_SaveBMP(surface.get(), snapshot)) {
                     std::cerr << "blacksite: screenshot: " << SDL_GetError() << '\n';
                     return 1;
                 }

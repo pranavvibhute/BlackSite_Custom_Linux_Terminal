@@ -1,11 +1,8 @@
 #include "dashboard.hpp"
 
 #include <algorithm>
-#include <arpa/inet.h>
 #include <array>
-#include <charconv>
 #include <cmath>
-#include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <optional>
@@ -15,68 +12,6 @@
 
 namespace blacksite::ui::workstation {
 namespace {
-
-std::string address(std::string_view field, bool ipv6)
-{
-    const auto split = field.find(':');
-    const std::size_t length = ipv6 ? 32U : 8U;
-    if (split != length) {
-        return "?";
-    }
-    std::array<std::uint32_t, 4> words{};
-    for (std::size_t index = 0; index < length / 8; ++index) {
-        const auto start = field.data() + index * 8;
-        const auto parsed = std::from_chars(start, start + 8, words[index], 16);
-        if (parsed.ec != std::errc{} || parsed.ptr != start + 8) {
-            return "?";
-        }
-    }
-    unsigned port{};
-    const auto end = field.data() + field.size();
-    const auto parsed = std::from_chars(field.data() + split + 1, end, port, 16);
-    if (parsed.ec != std::errc{} || parsed.ptr != end) {
-        return "?";
-    }
-    std::array<char, INET6_ADDRSTRLEN> text{};
-    if (!::inet_ntop(ipv6 ? AF_INET6 : AF_INET, words.data(), text.data(), text.size())) {
-        return "?";
-    }
-    if (port == 0 && std::ranges::all_of(words, [](auto word) { return word == 0; })) {
-        return "*:*";
-    }
-    return (ipv6 ? "[" + std::string{text.data()} + "]" : std::string{text.data()}) + ':' + std::to_string(port);
-}
-
-std::string state(std::string_view code, bool datagram)
-{
-    constexpr std::array names{"?", "ESTABLISHED", "SYN SENT", "SYN RECV", "FIN WAIT 1", "FIN WAIT 2",
-                               "TIME WAIT", "CLOSE", "CLOSE WAIT", "LAST ACK", "LISTEN", "CLOSING", "NEW SYN RECV"};
-    if (datagram && code == "07") {
-        return "UNCONNECTED";
-    }
-    unsigned value{};
-    const auto parsed = std::from_chars(code.data(), code.data() + code.size(), value, 16);
-    return parsed.ec == std::errc{} && value < names.size() ? names[value] : "?";
-}
-
-bool add_connections(Activity& result, std::string_view table, std::string_view protocol, bool ipv6)
-{
-    std::ifstream file{"/proc/net/" + std::string{table}};
-    if (!file) {
-        return false;
-    }
-    std::string line;
-    std::getline(file, line);
-    while (result.connections.size() < 2000 && std::getline(file, line)) {
-        std::istringstream row{line};
-        std::string slot, local, peer, status;
-        if (row >> slot >> local >> peer >> status) {
-            result.connections.push_back({std::string{protocol}, address(local, ipv6), address(peer, ipv6),
-                                          state(status, protocol == "UDP")});
-        }
-    }
-    return true;
-}
 
 std::string decimal(double value, int places = 0)
 {
@@ -178,8 +113,8 @@ std::string visible_text(std::string value)
     return value;
 }
 
-Dashboard::Dashboard(const std::filesystem::path& directory)
-    : telemetry_{std::make_unique<system::TelemetryCollector>(directory, std::chrono::milliseconds{250})},
+Dashboard::Dashboard(const std::filesystem::path& directory, std::chrono::milliseconds interval)
+    : interval_{interval}, telemetry_{std::make_unique<system::TelemetryCollector>(directory, interval_)},
       worker_{[this](std::stop_token stop) {
           while (!stop.stop_requested()) {
               auto stable = std::make_shared<Activity>();
@@ -194,10 +129,9 @@ Dashboard::Dashboard(const std::filesystem::path& directory)
                   ::getpwuid_r(*row.uid, &account, buffer.data(), buffer.size(), &found);
                   stable->users.emplace(*row.uid, found ? visible_text(found->pw_name) : std::to_string(*row.uid));
               }
-              stable->connections_available = add_connections(*stable, "tcp", "TCP", false);
-              stable->connections_available |= add_connections(*stable, "tcp6", "TCP", true);
-              stable->connections_available |= add_connections(*stable, "udp", "UDP", false);
-              stable->connections_available |= add_connections(*stable, "udp6", "UDP", true);
+              auto connections = system::network_connections();
+              stable->connections_available = connections.readable_tables != 0;
+              stable->connections = std::move(connections.rows);
               std::ranges::stable_sort(stable->processes, std::ranges::greater{},
                                       [&](const auto& item) { return usage(item, *stable); });
               activity_.store(std::move(stable));
@@ -218,7 +152,7 @@ void Dashboard::refresh()
 
 void Dashboard::set_filesystem(std::filesystem::path path)
 {
-    telemetry_ = std::make_unique<system::TelemetryCollector>(std::move(path), std::chrono::milliseconds{250});
+    telemetry_ = std::make_unique<system::TelemetryCollector>(std::move(path), interval_);
 }
 
 void Dashboard::telemetry(Canvas& canvas, Rect area)

@@ -1,8 +1,13 @@
 #include "cli.hpp"
+#include "../../extension/session.hpp"
 #include "line_editor.hpp"
 #include "terminal_cli.hpp"
 #include "../workstation/workstation.hpp"
 #include "../../shell/execution.hpp"
+#ifdef BLACKSITE_HAS_DEBUGGER
+#include "../../shell/debug_commands.hpp"
+#include "blacksite/debug/session.hpp"
+#endif
 
 #include "blacksite/core/unique_fd.hpp"
 #include "blacksite/shell/shell.hpp"
@@ -18,12 +23,14 @@
 #include <system_error>
 #include <unistd.h>
 
+namespace blacksite::extension { int plugin_cli(int argc, char** argv); }
+
 namespace blacksite::ui {
 namespace {
 
 void usage(std::ostream& stream)
 {
-    stream << "Usage: blacksite [-c command | script | --terminal [program [args...]] | --gui | --tui | --help | --version]\n";
+    stream << "Usage: blacksite [-c command | script | --terminal [program [args...]] | --session replay FILE | --session record FILE [program [args...]] | --plugin ... | --gui | --tui | --help | --version]\n";
 }
 
 void handle_prompt_interrupt(int) {}
@@ -105,6 +112,35 @@ int run_cli(int argc, char** argv)
         return read_commands(shell, STDIN_FILENO, ::isatty(STDIN_FILENO) == 1);
     }
     const std::string_view option{argv[1]};
+#ifdef BLACKSITE_HAS_DEBUGGER
+    if (option == "--debug-target") {
+        return debug::run_target(argc - 2, argv + 2);
+    }
+    if (option == "--debug-session") {
+        std::vector<std::string> arguments{"debug"};
+        arguments.insert(arguments.end(), argv + 2, argv + argc);
+        return shell::run_debug_command(arguments, std::cout, std::cerr);
+    }
+#endif
+    if (option == "--plugin") {
+        return extension::plugin_cli(argc - 2, argv + 2);
+    }
+    if (option == "--session" && argc >= 4) {
+        const std::string_view action{argv[2]};
+        if (action == "replay" && argc == 4) { return extension::replay(argv[3]); }
+#ifdef BLACKSITE_HAS_TERMINAL
+        if (action == "record") {
+            try {
+                return run_terminal_cli(argc - 4, argv + 4, argv[3]);
+            } catch (const std::system_error& error) {
+                std::cerr << "blacksite: " << error.what() << '\n';
+                return 1;
+            }
+        }
+#endif
+        usage(std::cerr);
+        return 2;
+    }
     if (option == "--terminal") {
 #ifdef BLACKSITE_HAS_TERMINAL
         return run_terminal_cli(argc - 2, argv + 2);
@@ -172,8 +208,12 @@ int run_cli(int argc, char** argv)
         }
         ::setenv("BLACKSITE_COLOR_PROMPT", "1", 1);
         if (argc == 4) {
-            std::cout << terminal_prompt() << "sysinfo\n";
-            shell.run_line("sysinfo");
+            std::string_view startup = "sysinfo";
+#ifdef BLACKSITE_HAS_SANDBOX
+            if (std::string_view{argv[3]} == "--sandbox-info") { startup = "sandbox --capabilities"; }
+#endif
+            std::cout << terminal_prompt() << startup << '\n';
+            shell.run_line(startup);
             std::cout << '\n' << std::flush;
         }
         return read_commands(shell, STDIN_FILENO, true);

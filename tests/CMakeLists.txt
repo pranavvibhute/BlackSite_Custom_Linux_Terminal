@@ -87,3 +87,55 @@ if(Python3_Interpreter_FOUND AND TARGET blacksite)
         set_tests_properties(workstation.tui PROPERTIES TIMEOUT 15)
     endif()
 endif()
+
+if(BLACKSITE_PCAP_AVAILABLE AND Python3_Interpreter_FOUND)
+    add_test(NAME network.capture COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/integration/network_capture.py" "$<TARGET_FILE:blacksite>")
+    set_tests_properties(network.capture PROPERTIES TIMEOUT 30)
+endif()
+
+if(TARGET blacksite_forensics AND Python3_Interpreter_FOUND)
+    add_executable(blacksite_elf_fixture integration/elf_fixture.cpp)
+    target_link_libraries(blacksite_elf_fixture PRIVATE blacksite_options)
+    target_compile_options(blacksite_elf_fixture PRIVATE -fPIE -fstack-protector-all)
+    target_link_options(blacksite_elf_fixture PRIVATE -pie -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--export-dynamic)
+    add_test(NAME forensics.files COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/integration/forensics.py"
+        "$<TARGET_FILE:blacksite>" "$<TARGET_FILE:blacksite_elf_fixture>")
+    set_tests_properties(forensics.files PROPERTIES TIMEOUT 40)
+endif()
+
+if(TARGET blacksite_debugger AND Python3_Interpreter_FOUND)
+    # LeakSanitizer cannot run inside a ptraced target. The debugger itself remains instrumented.
+    add_executable(blacksite_debug_fixture integration/debug_fixture.cpp)
+    target_compile_options(blacksite_debug_fixture PRIVATE -fno-pie -Wall -Wextra -Wpedantic)
+    target_link_options(blacksite_debug_fixture PRIVATE -no-pie)
+    add_test(NAME debugger.native COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/integration/debugger.py"
+        "$<TARGET_FILE:blacksite>" "$<TARGET_FILE:blacksite_debug_fixture>")
+    set_tests_properties(debugger.native PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
+endif()
+
+if(TARGET blacksite_sandbox AND Python3_Interpreter_FOUND)
+    add_executable(blacksite_sandbox_fixture integration/sandbox_fixture.cpp)
+    target_compile_features(blacksite_sandbox_fixture PRIVATE cxx_std_23)
+    add_test(NAME sandbox.isolation COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/integration/sandbox.py"
+        "$<TARGET_FILE:blacksite>" "$<TARGET_FILE:blacksite_sandbox_fixture>")
+    set_tests_properties(sandbox.isolation PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+endif()
+
+if(Python3_Interpreter_FOUND AND TARGET blacksite)
+    add_library(blacksite_plugin_fixture MODULE integration/plugin_fixture.cpp)
+    add_library(blacksite_plugin_wrong_abi MODULE integration/plugin_fixture.cpp)
+    target_include_directories(blacksite_plugin_fixture PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_include_directories(blacksite_plugin_wrong_abi PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_link_libraries(blacksite_plugin_fixture PRIVATE blacksite_options)
+    target_link_libraries(blacksite_plugin_wrong_abi PRIVATE blacksite_options)
+    target_compile_definitions(blacksite_plugin_wrong_abi PRIVATE WRONG_ABI)
+    add_test(NAME extension.plugin_session COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/integration/extension.py" "$<TARGET_FILE:blacksite>"
+        "$<TARGET_FILE:blacksite_plugin_fixture>" "$<TARGET_FILE:blacksite_plugin_wrong_abi>"
+        "${BLACKSITE_TERMINAL}")
+    set_tests_properties(extension.plugin_session PROPERTIES TIMEOUT 30)
+endif()

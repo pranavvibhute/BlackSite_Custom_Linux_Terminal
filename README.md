@@ -2,7 +2,7 @@
 
 **Execute. Inspect. Isolate. Control.**
 
-BLACKSITE is a native C++23 Linux shell and the foundation of a systems workstation. The current source implements a standalone prompt, a simple-command grammar with quoting, built-ins, foreground program execution and line-by-line scripts. The Phase 1 baseline passed all 13 debug and sanitizer tests on Kali WSL.
+BLACKSITE is a C++23 Linux shell and systems workstation. It combines a native prompt, terminal panes, live telemetry, local network inspection, read-only file analysis, debugging and restricted program execution.
 
 ## Build on Linux x86-64
 
@@ -26,11 +26,15 @@ See the [installation guide](docs/user-guide/installation.md) for Kali, GoogleTe
 ./build/debug/blacksite --terminal vim
 ```
 
-At the prompt, `help` lists built-ins. The [shell guide](docs/user-guide/shell.md) describes the grammar and exit statuses. Phase 2 adds pipelines, redirection, command lists, word expansion, job control, interactive history and completion. Phase 3 adds Linux telemetry, process inspection and control, and command profiling. Phase 4 adds a PTY host and a reusable libvterm terminal engine. Phase 5 adds an optional native Command Center and an FTXUI dashboard.
+At the prompt, `help` lists built-ins. The [shell guide](docs/user-guide/shell.md) describes the grammar and exit statuses. Phase 2 adds pipelines, redirection, command lists, word expansion, job control, interactive history and completion. Phase 3 adds Linux telemetry, process inspection and control, and command profiling. Phase 4 adds a PTY host and a reusable libvterm terminal engine. Phase 5 adds an optional native Command Center and an FTXUI dashboard. Phase 6 adds Linux socket diagnostics and optional libpcap packet inspection. Phase 7 adds read-only file analysis, hashes, entropy, and ELF reporting. Phase 8 adds native Linux debugging and syscall tracing. Phase 9 adds restricted execution with Landlock, seccomp, namespaces, and delegated cgroup limits.
 
 ## Study the code
 
 - [Architecture](docs/architecture/overview.md)
+- [Restricted execution](docs/modules/sandbox.md)
+- [Native debugger](docs/modules/debugger.md)
+- [Digital forensics](docs/modules/forensics.md)
+- [Networking and Recon](docs/modules/network.md)
 - [Native workstation and TUI](docs/user-guide/workstation.md)
 - [Terminal engine](docs/modules/terminal.md)
 - [System intelligence](docs/modules/system-intelligence.md)
@@ -41,3 +45,5 @@ At the prompt, `help` lists built-ins. The [shell guide](docs/user-guide/shell.m
 - [Contributing](CONTRIBUTING.md)
 
 [MIT license](LICENSE)
+
+[Extensibility guide](docs/modules/extensibility.md) covers trusted plugins, session transcripts and workstation profiles. See the [release guide](docs/user-guide/release.md) for the Linux archive and a walkthrough.

@@ -1,4 +1,6 @@
 #include "terminal_cli.hpp"
+#include "../../extension/session.hpp"
+#include <optional>
 
 #include "blacksite/terminal/pty.hpp"
 #include "blacksite/terminal/screen.hpp"
@@ -75,7 +77,7 @@ terminal::Size host_size(terminal::Size fallback = {})
     return fallback;
 }
 
-int relay(terminal::PtySession& session, terminal::Screen& screen)
+int relay(terminal::PtySession& session, terminal::Screen& screen, const extension::Recording* recording)
 {
     constexpr std::size_t buffer_size = 8192;
     constexpr std::size_t queue_limit = 65536;
@@ -141,6 +143,10 @@ int relay(terminal::PtySession& session, terminal::Screen& screen)
             const auto count = session.read(buffer);
             if (count && *count != 0) {
                 const std::string_view bytes{buffer.data(), *count};
+                if (recording && !recording->append(bytes)) {
+                    std::cerr << "blacksite: recording write failed\r\n";
+                    return 1;
+                }
                 screen.feed(bytes);
                 // The host terminal generates replies in relay mode. A native frontend will use take_input().
                 static_cast<void>(screen.take_input());
@@ -181,7 +187,7 @@ int relay(terminal::PtySession& session, terminal::Screen& screen)
 
 }  // namespace
 
-int run_terminal_cli(int argc, char** argv)
+int run_terminal_cli(int argc, char** argv, const char* path)
 {
     if (::isatty(STDIN_FILENO) != 1 || ::isatty(STDOUT_FILENO) != 1) {
         std::cerr << "blacksite: --terminal requires an interactive terminal\n";
@@ -192,6 +198,11 @@ int run_terminal_cli(int argc, char** argv)
         arguments.emplace_back("/proc/self/exe");
     } else {
         arguments.assign(argv, argv + argc);
+    }
+    std::optional<extension::Recording> recording;
+    if (path) {
+        recording.emplace(path);
+        std::cerr << "[BLACKSITE recording terminal output. Exit the program to stop.]\n";
     }
     const auto dimensions = host_size();
     const char* term = std::getenv("TERM");
@@ -207,7 +218,7 @@ int run_terminal_cli(int argc, char** argv)
         return session.error() == std::errc::no_such_file_or_directory ? 127 : 126;
     }
     terminal::Screen screen{dimensions};
-    return relay(*session, screen);
+    return relay(*session, screen, recording ? &*recording : nullptr);
 }
 
 }  // namespace blacksite::ui

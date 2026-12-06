@@ -315,11 +315,18 @@ int execute_pipeline(Pipeline& pipeline, int previous_status, std::ostream& erro
         }
     }
 
-    if (grouped && job.group != 0) {
-        int status = 0;
+    if (grouped) {
+        int status = job.group == 0 ? job.last_status : 0;
         if (!pipeline.background) {
-            status = wait_for_job(job, errors);
-            if (::tcsetpgrp(STDIN_FILENO, ::getpgrp()) < 0) {
+            if (job.group != 0) {
+                status = wait_for_job(job, errors);
+            }
+            // Spawn can hand off the PTY before exec fails and returns no child PID.
+            int restored;
+            do {
+                restored = ::tcsetpgrp(STDIN_FILENO, ::getpgrp());
+            } while (restored < 0 && errno == EINTR);
+            if (restored < 0) {
                 report(errors, "restore terminal", errno);
             }
         }

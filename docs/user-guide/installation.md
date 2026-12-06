@@ -3,7 +3,7 @@
 In a Kali Linux x86-64 terminal, install prerequisites if needed.
 
 ```sh
-sudo apt install build-essential cmake ninja-build libgtest-dev binutils pkg-config libvterm-dev python3
+sudo apt install build-essential cmake ninja-build libgtest-dev binutils pkg-config libvterm-dev libpcap-dev libssl-dev libcapstone-dev libseccomp-dev python3
 uname -sm
 g++ --version
 cmake --version
@@ -31,3 +31,13 @@ If CMake couldn't find Ninja or a compiler, install the prerequisites inside Kal
 The optional `portable-checks` preset builds the grammar and portable experiments on a supported host compiler. It excludes Linux executables and checks.
 
 The terminal engine requires libvterm 0.3 or newer. Configure with `-DBLACKSITE_TERMINAL=OFF` for a shell-only build. The terminal application tests use Python and exercise Vim, Nano and GDB when those applications are installed.
+
+The forensics module requires OpenSSL 3 development headers and libcrypto. Configure with `-DBLACKSITE_FORENSICS=OFF` to build without the Phase 7 commands.
+
+The native debugger requires Capstone development headers and library. Configure with `-DBLACKSITE_DEBUGGER=OFF` to build without it. The debugger integration test uses Python, binutils and Linux ptrace.
+
+The sandbox module uses libseccomp development headers and kernel Landlock ABI 3 or newer. Configure with `-DBLACKSITE_SANDBOX=OFF` to omit it. Namespace and delegated cgroup support are checked at runtime.
+
+The graphical workstation uses toml++ headers for TOML profiles. Install `libtomlplusplus-dev` or set `TOMLPLUSPLUS_INCLUDE_DIR` to the directory containing `toml++/toml.hpp`.
+
+For the full graphical build, install development packages for SDL3 3.2 or later, OpenGL, FreeType and toml++. The workstation uses DejaVu fonts by default. The text dashboard requires FTXUI 6. CMake accepts dependency prefixes in `CMAKE_PREFIX_PATH`. See the [release guide](release.md) for the optimized build and archive.

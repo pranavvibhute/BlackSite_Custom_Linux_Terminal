@@ -19,11 +19,31 @@ binary, mode = sys.argv[1:]
 def gui():
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp) / "workstation.bmp"
-        subprocess.run([binary, "--gui", "--snapshot", str(path)], check=True, timeout=15)
+        config = Path(temp) / "workstation.toml"
+        profile = """[ui]
+theme = "amber"
+active_workspace = "review"
+font_size = 17
+refresh_ms = 350
+
+[shortcuts]
+next_workspace = "F9"
+
+[[workspace]]
+name = "review"
+root = "."
+"""
+        config.write_text(profile)
+        command = [binary, "--gui", "--config", str(config), "--snapshot", str(path)]
+        subprocess.run(command, check=True, timeout=15)
+        assert config.read_text() == profile
         pixels = path.read_bytes()
         assert pixels[:2] == b"BM"
         assert struct.unpack_from("<ii", pixels, 18) == (1672, 941)
         assert len(set(pixels[64:])) > 64, "The workstation screenshot is blank or missing its panels"
+        config.write_text(profile.replace('next_workspace = "F9"', 'next_workspace = "F1"'))
+        invalid = subprocess.run(command, capture_output=True, timeout=10)
+        assert invalid.returncode == 1 and b"duplicate shortcut" in invalid.stderr, invalid
 
 
 def tui():

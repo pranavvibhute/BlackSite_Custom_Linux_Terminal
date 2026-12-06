@@ -1,7 +1,10 @@
 #pragma once
 
+#include <chrono>
+
 #include "canvas.hpp"
 #include "blacksite/system/process.hpp"
+#include "blacksite/system/network.hpp"
 #include "blacksite/system/telemetry.hpp"
 
 #include <atomic>
@@ -9,13 +12,9 @@
 
 namespace blacksite::ui::workstation {
 
-struct Connection {
-    std::string protocol, local, peer, state;
-};
-
 struct Activity {
     std::vector<system::Process> processes;
-    std::vector<Connection> connections;
+    std::vector<system::Connection> connections;
     std::map<uid_t, std::string> users;
     std::uint64_t total_memory{};
     double uptime{};
@@ -24,7 +23,8 @@ struct Activity {
 
 class Dashboard {
 public:
-    explicit Dashboard(const std::filesystem::path& directory);
+    explicit Dashboard(const std::filesystem::path& directory,
+                       std::chrono::milliseconds interval = std::chrono::milliseconds{250});
     const system::SystemIdentity& identity() const { return identity_; }
     std::shared_ptr<const Activity> activity() const { return activity_.load(); }
 
@@ -38,6 +38,7 @@ public:
 private:
     system::SystemIdentity identity_{system::identify_system()};
     std::atomic<std::shared_ptr<const Activity>> activity_;
+    std::chrono::milliseconds interval_;
     std::unique_ptr<system::TelemetryCollector> telemetry_;
     std::mutex mutex_;
     std::condition_variable_any refresh_;

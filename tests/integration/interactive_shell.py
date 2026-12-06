@@ -57,6 +57,12 @@ try:
     expect(rb"\r\nhistory-markerblacksite\$ ")
     send(b"printf %s /proc/self/ex\t\n")
     expect(rb"\r\n/proc/self/exeblacksite\$ ")
+    send(b"blacksite-missing-executable-for-test\n")
+    expect(rb"blacksite: blacksite-missing-executable-for-test: [^\r\n]+\r\nblacksite\$ ")
+    send(b"printf '%s' $?\n")
+    expect(rb"\r\n127blacksite\$ ")
+    send(b"cls\n")
+    expect(rb"\x1b\[2J\x1b\[Hblacksite\$ ")
 
     # The marker is emitted only after the child owns the terminal.
     send(b"sh -c 'printf foreground-ready; exec sleep 30'\n")

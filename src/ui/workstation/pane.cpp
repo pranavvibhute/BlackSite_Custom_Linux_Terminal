@@ -31,14 +31,21 @@ Color color(terminal::Color value, Color fallback)
 }  // namespace
 
 Pane::Pane(const std::filesystem::path& directory, bool show_identity)
+    : Pane{[&] {
+        std::vector<std::string> arguments{"/proc/self/exe", "--workstation-shell", directory.string()};
+        if (show_identity) { arguments.emplace_back("--sysinfo"); }
+        return arguments;
+    }()}
 {
-    std::vector<std::string> arguments{"/proc/self/exe", "--workstation-shell", directory.string()};
-    if (show_identity) { arguments.emplace_back("--sysinfo"); }
+}
+
+Pane::Pane(std::vector<std::string> arguments)
+{
     auto spawned = terminal::PtySession::launch(arguments, screen_.size());
     if (spawned) {
         pty_.emplace(std::move(*spawned));
     } else {
-        status_ = "Could not start shell: " + spawned.error().message();
+        status_ = "Could not start process: " + spawned.error().message();
     }
 }
 

@@ -157,11 +157,24 @@ void complete(std::string& line)
     std::set<std::string> matches;
     if (start == 0 && slash == word.npos) {
         for (const std::string_view builtin : {"cd", "pwd", "exit", "help", "export", "unset", "jobs", "fg", "bg",
-                                               "sysinfo", "telemetry", "proc", "profile"}) {
+                                               "sysinfo", "telemetry", "proc", "profile", "net"}) {
             if (builtin.starts_with(prefix)) {
                 matches.emplace(builtin);
             }
         }
+#ifdef BLACKSITE_HAS_FORENSICS
+        for (const std::string_view builtin : {"inspect", "hex", "strings", "hash", "entropy", "elf", "checksec", "report"}) {
+            if (builtin.starts_with(prefix)) { matches.emplace(builtin); }
+        }
+#endif
+#ifdef BLACKSITE_HAS_DEBUGGER
+        for (const std::string_view builtin : {"debug", "trace"}) {
+            if (builtin.starts_with(prefix)) { matches.emplace(builtin); }
+        }
+#endif
+#ifdef BLACKSITE_HAS_SANDBOX
+        if (std::string_view{"sandbox"}.starts_with(prefix)) { matches.emplace("sandbox"); }
+#endif
         if (const char* path = std::getenv("PATH")) {
             std::string_view remaining{path};
             for (;;) {

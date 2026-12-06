@@ -1,6 +1,7 @@
 #include "blacksite/shell/shell.hpp"
 
 #include "execution.hpp"
+#include "forensics_commands.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -112,16 +113,26 @@ int Shell::run_pipeline(Pipeline& pipeline)
             redirect.path = std::move(paths.front());
         }
     }
-    const auto& name = commands.front().arguments.front();
-    if (name == "jobs" || name == "fg" || name == "bg") {
+    const auto& first_command = commands.front().arguments.front();
+    if (first_command == "jobs" || first_command == "fg" || first_command == "bg") {
         return status_ = run_job_command(pipeline);
     }
     for (const auto& command : commands) {
         if (!is_builtin(command.arguments.front())) {
             continue;
         }
-        if (commands.size() != 1 || pipeline.background || command.arguments.front() == "profile"
-            || command.arguments.front() == "telemetry") {
+        const auto& name = command.arguments.front();
+        if (commands.size() != 1 || pipeline.background || name == "profile" || name == "telemetry" || name == "net"
+#ifdef BLACKSITE_HAS_FORENSICS
+            || is_forensics_command(name)
+#endif
+#ifdef BLACKSITE_HAS_DEBUGGER
+            || name == "debug" || name == "trace"
+#endif
+#ifdef BLACKSITE_HAS_SANDBOX
+            || name == "sandbox"
+#endif
+        ) {
             break;
         }
         std::ofstream redirected_output;

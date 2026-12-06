@@ -21,9 +21,9 @@ constexpr Color rgb(unsigned color, unsigned char alpha = 255)
 
 inline constexpr Color background = rgb(0x04090d);
 inline constexpr Color panel_fill = rgb(0x071116);
-inline constexpr Color border = rgb(0x315768);
-inline constexpr Color cyan = rgb(0x48f5ff);
-inline constexpr Color accent = rgb(0x00d9e8);
+inline Color border = rgb(0x315768);
+inline Color cyan = rgb(0x48f5ff);
+inline Color accent = rgb(0x00d9e8);
 inline constexpr Color muted = rgb(0x8babbb);
 inline constexpr Color foreground = rgb(0xdce7ed);
 inline constexpr Color amber = rgb(0xffaa00);
