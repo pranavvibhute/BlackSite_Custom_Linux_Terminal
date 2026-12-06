@@ -5,7 +5,7 @@ BLACKSITE 1.0.0 targets Linux x86-64. Start with the [build dependencies](instal
 ## Build and package
 
 ```sh
-cmake --preset release -DBLACKSITE_GOOGLETEST=ON
+cmake --preset release -DBLACKSITE_GOOGLETEST=ON -DBLACKSITE_GUI=ON -DBLACKSITE_TUI=ON
 cmake --build --preset release
 ctest --preset release --no-tests=error
 SOURCE_DATE_EPOCH=1796541607 cpack --preset release

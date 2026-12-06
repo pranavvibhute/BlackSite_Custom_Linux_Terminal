@@ -4,6 +4,14 @@
 
 BLACKSITE is a C++23 Linux shell and systems workstation. It combines a native prompt, terminal panes, live telemetry, local network inspection, read-only file analysis, debugging and restricted program execution.
 
+![BLACKSITE Command Center running on WSLg with terminal, filesystem, and live telemetry panels](docs/screenshots/command-center.png)
+
+## Version 1.0 scope
+
+The shell supports pipelines, redirection, job control, persistent history and completion. Custom aliases are pending. Workstation profiles persist workspace roots, theme and keyboard preferences. Tabs and split panes last for the running session. Restoring terminal sessions and layouts after restart, and saving directory bookmarks, are pending.
+
+Enable the GUI and TUI when configuring a full workstation build. The Linux archive uses system shared libraries. See the [release guide](docs/user-guide/release.md) for packaging, dependencies and a walkthrough.
+
 ## Build on Linux x86-64
 
 Use a C++23 compiler with `std::expected` support, CMake 3.25 or newer and Ninja. The Linux compiler baseline is GCC 13 or newer. The default terminal build also requires pkg-config and libvterm 0.3 or newer.
